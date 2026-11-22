@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PepperTweaker
 // @namespace    bearbyt3z
-// @version      0.10.22
+// @version      0.10.23
 // @description  Pepper na resorach...
 // @author       bearbyt3z
 // @match        https://www.pepper.pl/*
@@ -395,6 +395,7 @@
     /* END: Pepper ads */
 
     /* Pepper Widgets */
+    *[id^="customBannerList-id-"], /* grid banners with dynamic IDs */
     #freebiesRetentionWidgetPortal, /* an empty slot in groups view */
     #votePromptPortal, /* empty box in the alerts page */
     #personalizationMessagePortal, /* personalization link in the popular tab */
