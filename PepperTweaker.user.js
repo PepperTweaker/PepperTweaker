@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PepperTweaker
 // @namespace    bearbyt3z
-// @version      0.10.20
+// @version      0.10.21
 // @description  Pepper na resorach...
 // @author       bearbyt3z
 // @match        https://www.pepper.pl/*
@@ -379,6 +379,7 @@
     }
 
     /* Pepper ads */
+    div[data-t="bannerAd"], /* sidebar ad slot */
     .aGrid[data-t="eventPromotionHeader"], /* a top banner with event promotion ads */
     .listLayout-box:has(.slot), /* a new type of ad slot on the main page */
     .box--content:has(.slot), /* a new type of ad slots on a deal details page */
