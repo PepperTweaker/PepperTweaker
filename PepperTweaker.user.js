@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PepperTweaker
 // @namespace    bearbyt3z
-// @version      0.10.23
+// @version      0.11.0
 // @description  Pepper na resorach...
 // @author       bearbyt3z
 // @match        https://www.pepper.pl/*
@@ -93,6 +93,22 @@
   };
 
   /*** END: Deafult Configuration ***/
+
+  /*** Page Type Detection ***/
+
+  // Deal details page
+  const isDealDetailsPage = () =>
+    /promocje|kupony|dyskusji|feedback/.test(location.pathname) &&
+    /-\d+\/?$/.test(location.pathname); // ends with ID
+
+  // Deals list pages
+  const isDealsListPage = () =>
+    !isDealDetailsPage() && (
+      location.pathname.length < 2 ||
+      /search|wszystkie|gor%C4%85ce|najgoretsze|dlaciebie|nowe|grupa|om%C3%B3wione|promocje|kupony[^\/]|dyskusji|profile\/.+\/saved-deals|alerts/.test(location.pathname)
+    );
+
+  /*** END: Page Type Detection ***/
 
   const messageWrongJSONStyle = 'Niewłaściwa składnia w polu stylu. Należy użyć składni JSON.';
 
@@ -1193,6 +1209,77 @@
   }
 
   /*** END: Setting CSS ***/
+
+  /*** Capture Pepper Thread Data ***/
+
+  // Shared cache used later by getThreadObject().
+  let pepperThreadObjects;
+
+  if (pepperTweakerConfig.pluginEnabled) {
+
+    if (isDealsListPage()) {
+
+      pepperThreadObjects = new Map();
+
+      // Capture deal data before Vue removes ThreadMainListItemNormalizer elements.
+      const capturePepperThreadObject = (element) => {
+        if (!element || element.nodeType !== 1 || !element.matches('.js-vue3[data-vue3]')) return;
+
+        const vueString = element.dataset.vue3;
+        if (!vueString || !vueString.includes('ThreadMainListItemNormalizer')) return;
+
+        try {
+          const component = JSON.parse(vueString);
+          const threadObject = component?.name === 'ThreadMainListItemNormalizer'
+            ? component.props?.thread
+            : null;
+
+          if (threadObject?.threadId != null) {
+            pepperThreadObjects.set(String(threadObject.threadId), threadObject);
+          }
+        } catch (error) {
+          console.warn(`PepperTweaker: could not parse ThreadMainListItemNormalizer: ${error}`);
+        }
+      };
+
+      const capturePepperThreadObjects = (root) => {
+        if (!root) return;
+
+        if (root.nodeType === 1) {
+          if (root.matches('.js-threadList') || root.closest('.js-threadList')) {
+            capturePepperThreadObject(root);
+            root.querySelectorAll('.js-vue3[data-vue3]').forEach(capturePepperThreadObject);
+          } else {
+            root.querySelectorAll('.js-threadList').forEach(capturePepperThreadObjects);
+          }
+        } else {
+          root.querySelectorAll?.('.js-threadList').forEach(capturePepperThreadObjects);
+        }
+      };
+
+      // Install before Pepper hydrates the deal cards.
+      const pepperThreadDataObserver = new MutationObserver(mutations => {
+        for (const mutation of mutations) {
+          if (mutation.type === 'attributes') {
+            capturePepperThreadObject(mutation.target);
+          } else {
+            mutation.addedNodes.forEach(capturePepperThreadObjects);
+          }
+        }
+      });
+
+      pepperThreadDataObserver.observe(document, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['data-vue3'],
+      });
+
+      capturePepperThreadObjects(document);
+    }
+  }
+
+  /*** END: Capture Pepper Thread Data ***/
 
   /***** END: RUN AT DOCUMENT START (BEFORE LOAD) *****/
 
@@ -3000,7 +3087,7 @@
     }
 
     /*** Deal Details Page ***/
-    if (pepperTweakerConfig.pluginEnabled && location.pathname.match(/promocje|kupony|dyskusji|feedback/) && location.pathname.match(/-\d+\/?$/)) {  // ends with ID
+    if (pepperTweakerConfig.pluginEnabled && isDealDetailsPage()) {
 
       /* Comment Filtering */
       const hideCommentMessage = 'Ten komentarz został ukryty (kliknij, aby go pokazać)';
@@ -3541,10 +3628,7 @@
     /*** END: Deal Details Page ***/
 
     /*** Deals List ***/
-    if (pepperTweakerConfig.pluginEnabled
-      && ((location.pathname.length < 2)
-      || location.pathname.match(/search|wszystkie|gor%C4%85ce|najgoretsze|dlaciebie|nowe|grupa|om%C3%B3wione|promocje|kupony[^\/]|dyskusji|profile\/.+\/saved-deals|alerts/))
-    ) {
+    if (pepperTweakerConfig.pluginEnabled && isDealsListPage()) {
       /* Deals Filtering */
       const checkFilters = (filters, deal) => {
         let resultStyle = {};
@@ -3582,60 +3666,73 @@
       };
 
       /* List to grid update */
-      const updateGridDeal = (dealNode) => {
+      const getThreadObject = (dealNode) => {
+        const threadId = dealNode?.id?.replace(/^thread_/, '');
+        if (threadId) {
+          const cachedThreadObject = pepperThreadObjects?.get(String(threadId));
+          if (cachedThreadObject) return cachedThreadObject;
+        }
+
+        // Fallback for older Pepper markup where data-vue3 is still inside the card.
         const vueString = dealNode?.querySelector('div[data-vue3]')?.dataset?.vue3;
-
         if (vueString) {
-          const vueObject = JSON.parse(vueString);
-          const threadObject = vueObject?.props?.thread;
+          try {
+            return JSON.parse(vueString)?.props?.thread;
+          } catch (error) {
+            console.warn(`PepperTweaker: could not parse deal data: ${error}`);
+          }
+        }
 
-          if (threadObject) {
-            const dealHeader = dealNode.querySelector('.threadListCard-header');
-            if (dealHeader !== null) {
-              const nowDate = new Date();
+        return undefined;
+      };
 
-              // startDate & endDate are in object format i.e.: { timestamp: 1740006060 }
-              // publishedAt is defined just as an integer (timestamp)
-              const dealStartDate = isInteger(threadObject.startDate?.timestamp) ? new Date(threadObject.startDate.timestamp * 1000) : null;
-              const dealEndDate = isInteger(threadObject.endDate?.timestamp) ? new Date(threadObject.endDate.timestamp * 1000) : null;
-              const dealPublishedAtDate = isInteger(threadObject.publishedAt) ? new Date(threadObject.publishedAt * 1000) : null;
+      const updateGridDeal = (dealNode) => {
+        const threadObject = getThreadObject(dealNode);
 
-              let date = null;
-              let color = null;
+        if (threadObject) {
+          const dealHeader = dealNode.querySelector('.threadListCard-header');
+          if (dealHeader !== null) {
+            const nowDate = new Date();
 
-              if (dealStartDate !== null && dealStartDate > nowDate) {
-                date = dealStartDate;
-                color = 'var(--textStatusInfo)';
-              } else if (dealEndDate !== null && dealEndDate < nowDate) {
-                date = dealEndDate;
-                color = 'var(--textStatusNegative)';
-              } else {
-                date = dealPublishedAtDate;
-                color = null;
-              }
+            // startDate & endDate are in object format i.e.: { timestamp: 1740006060 }
+            // publishedAt is defined just as an integer (timestamp)
+            const dealStartDate = isInteger(threadObject.startDate?.timestamp) ? new Date(threadObject.startDate.timestamp * 1000) : null;
+            const dealEndDate = isInteger(threadObject.endDate?.timestamp) ? new Date(threadObject.endDate.timestamp * 1000) : null;
+            const dealPublishedAtDate = isInteger(threadObject.publishedAt) ? new Date(threadObject.publishedAt * 1000) : null;
 
-              if (date !== null) {
-                const dealDateInfo = createDealDateInfo(date, color);
-                dealHeader.append(dealDateInfo);
-              }
+            let date = null;
+            let color = null;
+
+            if (dealStartDate !== null && dealStartDate > nowDate) {
+              date = dealStartDate;
+              color = 'var(--textStatusInfo)';
+            } else if (dealEndDate !== null && dealEndDate < nowDate) {
+              date = dealEndDate;
+              color = 'var(--textStatusNegative)';
             } else {
-              console.error('Deal header not found (.threadListCard-header)');
+              date = dealPublishedAtDate;
+              color = null;
             }
 
-            const dealFooter = dealNode.querySelector('.threadListCard-footer');
-            if (dealFooter !== null) {
-              const userSpan = createUserSpanInfo(threadObject.user, threadObject.commentCount);
-              dealFooter.prepend(userSpan);
-            } else {
-              console.error('Deal footer not found (.threadListCard-footer)');
+            if (date !== null) {
+              const dealDateInfo = createDealDateInfo(date, color);
+              dealHeader.append(dealDateInfo);
             }
           } else {
-            console.error('Extracting VUE object failed');
+            console.error('Deal header not found (.threadListCard-header)');
+          }
+
+          const dealFooter = dealNode.querySelector('.threadListCard-footer');
+          if (dealFooter !== null) {
+            const userSpan = createUserSpanInfo(threadObject.user, threadObject.commentCount);
+            dealFooter.prepend(userSpan);
+          } else {
+            console.error('Deal footer not found (.threadListCard-footer)');
           }
         } else {
-          console.error('VUE element not found in DOM');
+          console.error(`Thread data not found for ${dealNode?.id || 'unknown deal'}`);
         }
-      }
+      };
 
       const createDealDateInfo = (date, color = null) => {
         const mainContainer = document.createElement('DIV');
@@ -3760,11 +3857,15 @@
       };
       document.addEventListener('scroll', updatePagination);
 
+      const processedDeals = new WeakSet();
+
       const processElement = (element, deepSearch = false, isGridLayout = false) => {
-        if ((element.nodeName === 'DIV') && element.classList.contains('threadCardLayout--card')) {
+        if ((element.nodeName === 'DIV') && (element.classList.contains('threadCardLayout--card') || element.id?.startsWith('threadCard_'))) {
           element = element.querySelector('article[id^="thread"]');
         }
         if (element && (element.nodeName === 'ARTICLE') && element.id && (element.id.indexOf('thread') === 0)) {
+          if (processedDeals.has(element)) return;
+          processedDeals.add(element);
 
           /* Thread Image to Lightbox */
           const threadImage = element.querySelector('.cept-thread-img');
@@ -3798,11 +3899,9 @@
           // No deals filtering at search and profile pages (profile => alerts/saved etc.)
           if (location.pathname.match(/search|profile/)) return;
 
-          // Apparently some info has been moved/copied to the "ThreadMainListItemNormalizer" Vue object
-          // Becuase the object has to be parsed to find merchant info, it will be faster to get some other info from this object too instead of parsing DOM (e.g. for deal title)
-          // Some properties are still missing though (e.g. description, user)
-          const threadVueString = element?.querySelector('div[data-vue3]')?.dataset?.vue3;
-          const threadVueObject = threadVueString ? JSON.parse(threadVueString)?.props?.thread : undefined;
+          // Pepper removes ThreadMainListItemNormalizer from the DOM after Vue hydration,
+          // so use the object captured by the document-start MutationObserver.
+          const threadVueObject = getThreadObject(element);
 
           const title = threadVueObject?.title ?? element.querySelector('.cept-tt')?.textContent?.trim();;
 
@@ -3912,15 +4011,14 @@
           }
 
           /* Set the observer to process elements on addition */
-          const dealsSectionObserver = new MutationObserver(function (allMutations, observer) {
-            allMutations.every(function (mutation) {
+          const dealsSectionObserver = new MutationObserver(allMutations => {
+            for (const mutation of allMutations) {
               for (const addedNode of mutation.addedNodes) {
                 processElement(addedNode, deepSearch, isGridLayout);
               }
-              return false;
-            });
+            }
           });
-          dealsSectionObserver.observe(dealsSection, { childList: true });
+          dealsSectionObserver.observe(dealsSection, { childList: true, subtree: true });
         }
         /* END: Deals Filtering */
 
