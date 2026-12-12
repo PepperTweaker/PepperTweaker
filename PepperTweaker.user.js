@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PepperTweaker
 // @namespace    bearbyt3z
-// @version      0.11.0
+// @version      0.11.1
 // @description  Pepper na resorach...
 // @author       bearbyt3z
 // @match        https://www.pepper.pl/*
@@ -4216,11 +4216,16 @@
             }
             /* For non-Safari browsers */
             @supports not (-webkit-hyphens:none) {
-              .threadListCard-body {
+              .threadListCard-body .lineClamp--all-2 {
                 display: -webkit-box;
-                -webkit-line-clamp: 3;
                 -webkit-box-orient: vertical;
               }
+            }
+            /* Restore three lines for deal descriptions */
+            .threadListCard-body .lineClamp--all-2 {
+              -webkit-line-clamp: 3 !important;
+              line-height: 1.05rem !important;
+              --line-height: 1.05rem !important;              
             }
             @media (min-width: 48em) {
               .threadListCard-body {
@@ -4266,10 +4271,6 @@
               display: -webkit-box;
               -webkit-line-clamp: 4;
               -webkit-box-orient: vertical;
-            }
-            .userHtml-content .size--fromW3-m, .userHtml-content .hide--toW3 {
-              line-height: 1.05rem;
-              --line-height: 1.05rem;
             }
             .threadGrid-body.threadGrid--row--collapsed {
               display: none;
