@@ -3672,6 +3672,11 @@
           if (cachedThreadObject) return cachedThreadObject;
         }
 
+        // Alerts page: threads are delivered only in __INITIAL_STATE__
+        const alertThreadObject = window.__INITIAL_STATE__?.searchAlertsThreads?.threads
+          ?.find(thread => String(thread?.threadId) === String(threadId));
+        if (alertThreadObject) return alertThreadObject;
+
         // Fallback for older Pepper markup where data-vue3 is still inside the card.
         const vueString = dealNode?.querySelector('div[data-vue3]')?.dataset?.vue3;
         if (vueString) {
@@ -3891,12 +3896,12 @@
           if (pepperTweakerConfig.improvements.listToGrid && !isGridLayout) {
             updateGridDeal(element);
           }
-          // Pagination
-          dealCount++;
+          // Pagination (the alerts page has its own page numbers)
+          if (!location.pathname.includes('/alerts')) dealCount++;
           /* END */
 
           // No deals filtering at search and profile pages (profile => alerts/saved etc.)
-          if (location.pathname.match(/search|profile/)) return;
+          if (location.pathname.match(/search|profile|alerts/)) return;
 
           // Pepper removes ThreadMainListItemNormalizer from the DOM after Vue hydration,
           // so use the object captured by the document-start MutationObserver.
@@ -3993,7 +3998,7 @@
       }
 
       let dealsSectionSelector;
-      const dealsSection = document.querySelector(dealsSectionSelector = '.js-threadList') || document.querySelector(dealsSectionSelector = '#toc-target-deals .js-threadList') || document.querySelector(dealsSectionSelector = '#toc-target-deals') || document.querySelector(dealsSectionSelector = '.listLayout') || document.querySelector(dealsSectionSelector = '.listLayout-scrollBox') || document.querySelector(dealsSectionSelector = '#tab-feed');
+      const dealsSection = document.querySelector(dealsSectionSelector = '#alertsFeedThreadListPortal') || document.querySelector(dealsSectionSelector = '.js-threadList') || document.querySelector(dealsSectionSelector = '#toc-target-deals .js-threadList') || document.querySelector(dealsSectionSelector = '#toc-target-deals') || document.querySelector(dealsSectionSelector = '.listLayout') || document.querySelector(dealsSectionSelector = '.listLayout-scrollBox') || document.querySelector(dealsSectionSelector = '#tab-feed');
       // cannot combine as one selector => div.gridLayout appears before section.gridLayout on the main page
       const isGridLayout = dealsSectionSelector.indexOf('gridLayout') >= 0;
 
@@ -4008,12 +4013,19 @@
           for (let childNode of dealsSection.childNodes) {
             processElement(childNode, deepSearch, isGridLayout);
           }
+          if (dealsSection.id === 'alertsFeedThreadListPortal') {
+            dealsSection.querySelectorAll('article[id^="thread"]').forEach(article => processElement(article, deepSearch, isGridLayout));
+          }
 
           /* Set the observer to process elements on addition */
           const dealsSectionObserver = new MutationObserver(allMutations => {
             for (const mutation of allMutations) {
               for (const addedNode of mutation.addedNodes) {
                 processElement(addedNode, deepSearch, isGridLayout);
+                // Alerts page: Vue adds one wrapper with all the deals inside
+                if (dealsSection.id === 'alertsFeedThreadListPortal' && addedNode.nodeType === 1) {
+                  addedNode.querySelectorAll('article[id^="thread"]').forEach(article => processElement(article, deepSearch, isGridLayout));
+                }
               }
             }
           });
@@ -4443,8 +4455,12 @@
             /* END: Alert page */
             /* "Your new tab..." div on "For You" subpage */
             /* id="listingOptionsPortal" => the search sort option with the number of deals found */
-            .listLayout-main > div:not([class]):not([id="listingOptionsPortal"]) {
+            .listLayout-main > div:not([class]):not([id="listingOptionsPortal"]):not([id="alertsFeedThreadListPortal"]):not([id="alertsFeedNoResultsPortal"]) {
               display: none;
+            }
+            /* Alerts page: the wrapper inside the portal must not break the grid */
+            #alertsFeedThreadListPortal > div:not([class]) {
+              display: contents;
             }
             /* END */
             /* Weird empty space as the first tile on the alert subpage */
