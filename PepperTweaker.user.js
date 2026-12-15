@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PepperTweaker
 // @namespace    bearbyt3z
-// @version      0.11.1
+// @version      0.11.2
 // @description  Pepper na resorach...
 // @author       bearbyt3z
 // @match        https://www.pepper.pl/*
@@ -417,7 +417,6 @@
     #personalizationMessagePortal, /* personalization link in the popular tab */
     #personalizedVotingWidgetPortal, /* empty tile in the grid view */
     #topMerchantsWidgetPortal, /* another empty tile in the grid view? */
-    .js-threadList > div:has(a[href*="/kupony/"]), /* a coupon subpage link in merchant search results */
     #voteSecondarySectionPortal, /* secondary vote section */
     div[data-t="voteSecondary"]:has(.vote-secondary), /* another type of the secondary vote section */
     #threadDetailPortal *[data-t="keywordSuggestionsWidget"], /* the keyword widget for an expired deal */
