@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PepperTweaker
 // @namespace    bearbyt3z
-// @version      0.11.3
+// @version      0.11.4
 // @description  Pepper na resorach...
 // @author       bearbyt3z
 // @match        https://www.pepper.pl/*
@@ -4053,7 +4053,7 @@
           const findDealsGridContainer = () => {
             const groups = new Map();
 
-            document.querySelectorAll(dealArticleSelector).forEach(article => {
+            dealsSection.querySelectorAll(dealArticleSelector).forEach(article => {
               const gridItem = getDealGridItem(article);
               const container = gridItem.parentElement;
 
@@ -4271,7 +4271,7 @@
             }
           });
 
-          dealsGridObserver.observe(document.body || document.documentElement, {
+          dealsGridObserver.observe(dealsSection, {
             childList: true,
             subtree: true
           });
