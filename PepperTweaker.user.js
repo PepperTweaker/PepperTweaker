@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PepperTweaker
 // @namespace    bearbyt3z
-// @version      0.11.2
+// @version      0.11.3
 // @description  Pepper na resorach...
 // @author       bearbyt3z
 // @match        https://www.pepper.pl/*
@@ -481,6 +481,11 @@
     .text--color-green, /* green text like in "For free" */
     .button[data-t="removeBookmark"] { /* bookmark button for saved deals */
       color: ${orangeColor} !important;
+    }
+
+    /* Hide temporary deal skeleton replaced by Vue */
+    div.thread.thread--newCard.thread--shadow.thread--type-list {
+      display: none !important;
     }
   `;
 
@@ -4034,18 +4039,126 @@
           const columnWidth = 227;
           const gridGapWidth = 10;
           const gridPadding = 10;
-          dealsSection.style.display = 'grid';
-          dealsSection.style.gridGap = `${gridGapWidth}px`;
-          dealsSection.style.gridAutoRows = 'min-content';
+
+          // Deal card structures
+          const dealArticleSelector = 'article[id^="thread"]';
+          const dealGridItemWrapperSelector =
+            'div[id^="threadCard_"], div.threadCardLayout--card';
+
+          // Return the actual grid item, not the nested article.
+          const getDealGridItem = (article) =>
+            article.closest(dealGridItemWrapperSelector) || article;
+
+          // Find the container holding the largest group of deal cards.
+          const findDealsGridContainer = () => {
+            const groups = new Map();
+
+            document.querySelectorAll(dealArticleSelector).forEach(article => {
+              const gridItem = getDealGridItem(article);
+              const container = gridItem.parentElement;
+
+              if (!container) return;
+
+              if (!groups.has(container)) {
+                groups.set(container, new Set());
+              }
+
+              groups.get(container).add(gridItem);
+            });
+
+            let bestCandidate = null;
+
+            for (const [container, items] of groups) {
+              const visible = container.getClientRects().length > 0;
+              const width = container.getBoundingClientRect().width;
+
+              const isBetterCandidate =
+                !bestCandidate ||
+                (visible && !bestCandidate.visible) ||
+                (
+                  visible === bestCandidate.visible &&
+                  (
+                    items.size > bestCandidate.items.size ||
+                    (items.size === bestCandidate.items.size && width > bestCandidate.width)
+                  )
+                );
+
+              if (isBetterCandidate) {
+                bestCandidate = {
+                  container,
+                  items,
+                  visible,
+                  width
+                };
+              }
+            }
+
+            return bestCandidate?.container ?? null;
+          };
+
+          // The actual grid container may change when Pepper rerenders the list.
+          let gridDealsSection = null;
+
+          const gridStyleProperties = [
+            'display',
+            'grid-gap',
+            'grid-auto-rows',
+            'grid-template-columns',
+            'margin-left'
+          ];
+
+          const originalGridStyles = new WeakMap();
+
+          const rememberGridStyles = (element) => {
+            if (originalGridStyles.has(element)) return;
+
+            const styles = new Map();
+
+            for (const property of gridStyleProperties) {
+              styles.set(property, {
+                value: element.style.getPropertyValue(property),
+                priority: element.style.getPropertyPriority(property)
+              });
+            }
+
+            originalGridStyles.set(element, styles);
+          };
+
+          const restoreGridStyles = (element) => {
+            const styles = originalGridStyles.get(element);
+            if (!styles) return;
+
+            for (const [property, original] of styles) {
+              if (original.value) {
+                element.style.setProperty(property, original.value, original.priority);
+              } else {
+                element.style.removeProperty(property);
+              }
+            }
+
+            originalGridStyles.delete(element);
+          };
+
+          const applyGridBaseStyles = () => {
+            if (!gridDealsSection?.isConnected) return;
+
+            rememberGridStyles(gridDealsSection);
+
+            gridDealsSection.style.display = 'grid';
+            gridDealsSection.style.gridGap = `${gridGapWidth}px`;
+            gridDealsSection.style.gridAutoRows = 'min-content';
+          };
 
           let observedGridContainer = null;
           let gridResizeObserver = null;
 
           const updateGridView = () => {
+            if (!gridDealsSection?.isConnected) return;
+
             const windowSize = getWindowSize();
 
-            const gridContainer = dealsSection.closest('.userProfile-content')
-              || dealsSection.closest('.listLayout-main');
+            const gridContainer = gridDealsSection.closest('.userProfile-content')
+              || gridDealsSection.closest('.listLayout-main');
 
             if (gridContainer !== observedGridContainer) {
               if (observedGridContainer && gridResizeObserver)
@@ -4077,7 +4190,7 @@
             const maxColumnCount = Math.floor(gridMaxWidth / (columnWidth + gridGapWidth));
             const gridColumnCount = Math.max(1, Math.min(columnLimit, maxColumnCount));
 
-            dealsSection.style.gridTemplateColumns = `repeat(${gridColumnCount}, ${columnWidth}px)`;
+            gridDealsSection.style.gridTemplateColumns = `repeat(${gridColumnCount}, ${columnWidth}px)`;
 
             let gridMarginLeft = 0;
 
@@ -4090,10 +4203,29 @@
               }
             }
 
-            dealsSection.style.setProperty('margin-left', `${gridMarginLeft}px`, 'important');
+            gridDealsSection.style.setProperty('margin-left', `${gridMarginLeft}px`, 'important');
             // id="listingOptionsPortal" => the search sort option with the number of deals found
             document.getElementById('listingOptionsPortal')?.style.setProperty('margin-left', `${gridMarginLeft}px`, 'important');
           }
+
+          const refreshGridContainer = () => {
+            const newGridSection = findDealsGridContainer();
+
+            if (newGridSection !== gridDealsSection) {
+
+              // Restore styles on the previous container.
+              if (gridDealsSection) {
+                restoreGridStyles(gridDealsSection);
+              }
+
+              gridDealsSection = newGridSection;
+            }
+
+            if (!gridDealsSection) return;
+
+            applyGridBaseStyles();
+            updateGridView();
+          };
 
           if (typeof ResizeObserver !== 'undefined') {
             gridResizeObserver = new ResizeObserver(() => {
@@ -4101,8 +4233,48 @@
             });
           }
 
-          updateGridView();
+          refreshGridContainer();
           window.addEventListener('resize', updateGridView);
+
+          const isDealGridMutationNode = (node) => {
+            if (node.nodeType !== Node.ELEMENT_NODE) return false;
+
+            return node.matches(dealArticleSelector) ||
+              node.matches(dealGridItemWrapperSelector) ||
+              node.querySelector(dealArticleSelector) !== null ||
+              node.querySelector(dealGridItemWrapperSelector) !== null;
+          };
+
+          let gridRefreshScheduled = false;
+
+          const scheduleGridRefresh = () => {
+            if (gridRefreshScheduled) return;
+
+            gridRefreshScheduled = true;
+
+            requestAnimationFrame(() => {
+              gridRefreshScheduled = false;
+              refreshGridContainer();
+            });
+          };
+
+          const dealsGridObserver = new MutationObserver(mutations => {
+            const dealsChanged = mutations.some(mutation =>
+              [
+                ...mutation.addedNodes,
+                ...mutation.removedNodes
+              ].some(isDealGridMutationNode)
+            );
+
+            if (dealsChanged) {
+              scheduleGridRefresh();
+            }
+          });
+
+          dealsGridObserver.observe(document.body || document.documentElement, {
+            childList: true,
+            subtree: true
+          });
 
           const styleNode = document.createElement('style');
           const styleText = document.createTextNode(`
@@ -4443,7 +4615,7 @@
             /* END: Alert page */
             /* "Your new tab..." div on "For You" subpage */
             /* id="listingOptionsPortal" => the search sort option with the number of deals found */
-            .listLayout-main > div:not([class]):not([id="listingOptionsPortal"]) {
+            .listLayout-main > div:not([class]):not([id="listingOptionsPortal"]):not(#alertsFeedThreadListPortal) {
               display: none;
             }
             /* END */
